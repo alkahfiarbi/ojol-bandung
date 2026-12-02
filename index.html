@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>OJOL BANDUNG NGEBUT</title>
+<style>
+*{box-sizing:border-box;touch-action:none}
+body{margin:0;background:#111;color:white;font-family:Arial;text-align:center;overflow:hidden}
+#hud{padding:8px;background:#00aa00;display:flex;justify-content:space-around;font-size:12px;font-weight:bold}
+canvas{background:#333;display:block;margin:0 auto;max-width:100%;height:auto;border:2px solid #00ff00}
+#controls{position:fixed;bottom:8px;left:0;right:0;display:none;justify-content:space-between;padding:0 15px;z-index:20}
+#joy{width:120px;height:120px;background:rgba(255,255,255,0.25);border-radius:50%;position:relative;border:2px solid white}
+#knob{width:50px;height:50px;background:#00ff00;border-radius:50%;position:absolute;top:35px;left:35px}
+#btns{display:flex;gap:8px}
+.btn{width:68px;height:68px;border-radius:50%;border:none;font-size:22px;font-weight:bold;color:white}
+#nitro{background:#ff00cc}
+#brake{background:#ff2222}
+#start{position:fixed;inset:0;background:rgba(0,100,0,0.95);display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:30;padding:20px}
+button.start{padding:16px 30px;font-size:20px;background:#00ff00;border:none;border-radius:12px;font-weight:bold;color:black}
+#speed{font-size:18px;color:#00ff00}
+</style>
+</head>
+<body>
+<div id="hud">
+<span>💰 <span id="money">0</span></span>
+<span>⭐ <span id="stars">5.0</span></span>
+<span>📦 ORDER <span id="order">0</span>/10</span>
+<span id="speed">0 KM/J</span>
+</div>
+<canvas id="game" width="800" height="500"></canvas>
+<div id="controls">
+<div id="joy"><div id="knob"></div></div>
+<div id="btns">
+<button class="btn" id="brake">🛑</button>
+<button class="btn" id="nitro">💨 NITRO</button>
+</div>
+</div>
+<div id="start">
+<h1 style="font-size:30px">🏍️ OJOL<br>BANDUNG NGEBUT</h1>
+<p>Lu telat 1 menit, bintang turun!<br>Anterin 10 orderan secepat mungkin!</p>
+<p>🕹️ Joystick = Belok / Gas<br>💨 NITRO = Ngebut 2x lipat<br>🛑 Rem = Ngindarin mobil<br>📦 Ambil paket | 💰 Kumpulin duit</p>
+<button class="start" onclick="startGame()">GASSS! ▶️</button>
+</div>
+<script>
+let canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let player={x:400,y:400,speed:0,tilt:0}, cars=[], orders=[], money=0, orderDone=0, stars=5, playing=false, joy={x:0,y:0}, nitro=false, distance=0, audioCtx=null, timeLeft=60;
+function initAudio(){ if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)(); if(audioCtx.state=='suspended') audioCtx.resume(); }
+function beep(f1,f2,dur,type='square',vol=0.08){ if(!audioCtx) return; let t=audioCtx.currentTime; let o=audioCtx.createOscillator(),g=audioCtx.createGain(); o.type=type; o.frequency.setValueAtTime(f1,t); o.frequency.linearRampToValueAtTime(f2,t+dur); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(0.01,t+dur); o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t+dur); }
+function startGame(){ initAudio(); document.getElementById('start').style.display='none'; document.getElementById('controls').style.display='flex'; playing=true; spawnCar(); spawnOrder(); setInterval(spawnCar,900); setInterval(spawnOrder,3000); setInterval(()=>{ if(playing){ timeLeft--; if(timeLeft<=0){ stars=Math.max(1,stars-0.5); document.getElementById('stars').textContent=stars.toFixed(1); timeLeft=60; beep(200,100,0.3,'sawtooth',0.15); } } },1000); requestAnimationFrame(loop); }
+function spawnCar(){ if(!playing) return; let lane=[130,270,410,550,670][Math.floor(Math.random()*5)]; cars.push({x:lane,y:-80,speed:4+Math.random()*4, color:['#ff4444','#4444ff','#ffff44','#ff88ff','#44ffff'][Math.floor(Math.random()*5)]}); }
+function spawnOrder(){ if(!playing) return; let lane=[130,270,410,550,670][Math.floor(Math.random()*5)]; orders.push({x:lane,y:-100}); }
+let joyEl=document.getElementById('joy'),knob=document.getElementById('knob');
+joyEl.addEventListener('touchstart',e=>{handleJoy(e)},{passive:false});
+joyEl.addEventListener('touchmove',e=>{e.preventDefault(); handleJoy(e)},{passive:false});
+joyEl.addEventListener('touchend',()=>{joy={x:0,y:0}; knob.style.top='35px'; knob.style.left='35px'});
+function handleJoy(e){ let r=joyEl.getBoundingClientRect(); let t=e.touches[0]; let dx=t.clientX-(r.left+60), dy=t.clientY-(r.top+60); let d=Math.sqrt(dx*dx+dy*dy); if(d>40){dx=dx/d*40; dy=dy/d*40} joy.x=dx/40; joy.y=dy/40; knob.style.left=(35+dx)+'px'; knob.style.top=(35+dy)+'px'; }
+document.getElementById('nitro').addEventListener('touchstart',e=>{e.preventDefault(); nitro=true; beep(300,1200,0.4,'sawtooth',0.12);});
+document.getElementById('nitro').addEventListener('touchend',()=>nitro=false);
+let braking=false;
+document.getElementById('brake').addEventListener('touchstart',e=>{e.preventDefault(); braking=true;});
+document.getElementById('brake').addEventListener('touchend',()=>braking=false);
+
+function drawMotor(x,y,tilt,nitroOn){
+  ctx.save(); ctx.translate(x,y); ctx.rotate(tilt*0.25);
+  if(nitroOn){ ctx.fillStyle='orange'; ctx.beginPath(); ctx.moveTo(-8,22); ctx.lineTo(0,38+Math.random()*15); ctx.lineTo(8,22); ctx.fill(); ctx.fillStyle='yellow'; ctx.beginPath(); ctx.moveTo(-4,22); ctx.lineTo(0,32); ctx.lineTo(4,22); ctx.fill(); }
+  ctx.fillStyle='rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(0,18,18,5,0,0,Math.PI*2); ctx.fill();
+  // Motor 3D
+  ctx.fillStyle='#111'; ctx.beginPath(); ctx.arc(0,-8,10,0,Math.PI*2); ctx.fill(); // roda belakang
+  ctx.fillStyle='#111'; ctx.beginPath(); ctx.arc(0,16,10,0,Math.PI*2); ctx.fill(); // roda depan
+  ctx.fillStyle='#00cc00'; ctx.fillRect(-10,-2,20,18); // body
+  let g=ctx.createLinearGradient(-10,0,10,0); g.addColorStop(0,'#00aa00'); g.addColorStop(0.5,'#55ff55'); g.addColorStop(1,'#006600');
+  ctx.fillStyle=g; ctx.beginPath(); ctx.roundRect(-10,-2,20,18,4); ctx.fill();
+  // Abang Ojol 3D
+  ctx.fillStyle='#ffccaa'; ctx.beginPath(); ctx.arc(0,-22,11,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#00ff00'; ctx.beginPath(); ctx.arc(0,-25,11,Math.PI,Math.PI*1.8); ctx.fill(); // helm ijo
+  ctx.fillStyle='black'; ctx.fillRect(-8,-24,16,3); // kaca helm
+  ctx.fillStyle='#ff8800'; ctx.fillRect(-9,-12,18,10); // jaket ojol
+  ctx.fillStyle='white'; ctx.font='8px Arial'; ctx.textAlign='center'; ctx.fillText('OJOL',0,-5);
+  ctx.restore();
+}
+function drawCar(c){
+  ctx.save(); ctx.translate(c.x,c.y);
+  ctx.fillStyle='rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(0,20,22,6,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle=c.color; ctx.beginPath(); ctx.roundRect(-22,-20,44,45,8); ctx.fill();
+  ctx.fillStyle='#222'; ctx.fillRect(-18,-10,36,12);
+  ctx.fillStyle='#aaffff'; ctx.fillRect(-18,-5,36,5);
+  ctx.fillStyle='#111'; ctx.fillRect(-24,5,8,10); ctx.fillRect(16,5,8,10);
+  ctx.restore();
+}
+function loop(){
+  if(!playing) return;
+  let baseSpeed=braking?2:nitro?14:7;
+  player.speed=baseSpeed;
+  player.x+=joy.x*6; player.y+=joy.y*3;
+  player.x=Math.max(80,Math.min(720,player.x)); player.y=Math.max(250,Math.min(460,player.y));
+  player.tilt=joy.x*0.8; distance+=player.speed;
+  cars.forEach((c,i)=>{
+    c.y+=c.speed+player.speed*0.3;
+    if(Math.abs(player.x-c.x)<35 && Math.abs(player.y-c.y)<35){ // tabrakan
+      money=Math.max(0,money-200); stars=Math.max(1,stars-0.2); document.getElementById('stars').textContent=stars.toFixed(1); cars.splice(i,1); beep(150,50,0.3,'sawtooth',0.2); navigator.vibrate&&navigator.vibrate(200);
+    }
+  });
+  cars=cars.filter(c=>c.y<550);
+  orders.forEach((o,i)=>{
+    o.y+=player.speed*0.8;
+    if(Math.abs(player.x-o.x)<35 && Math.abs(player.y-o.y)<35){ orders.splice(i,1); orderDone++; money+=15000+Math.floor(Math.random()*10000); document.getElementById('money').textContent=money.toLocaleString('id-ID'); document.getElementById('order').textContent=orderDone; beep(800,1500,0.2,'sine',0.15); timeLeft=60; if(orderDone>=10){ playing=false; alert('🎉 GILA! Lu berhasil! Duit lu: Rp '+money.toLocaleString('id-ID')+'\nBintang: '+stars.toFixed(1)+' - Lu jadi LEGEND OJOL BANDUNG! 🏍️👑'); location.reload(); return; } }
+  });
+  orders=orders.filter(o=>o.y<550);
+  // Gambar jalan Bandung
+  ctx.fillStyle='#555'; ctx.fillRect(0,0,800,500);
+  ctx.fillStyle='#333'; ctx.fillRect(90,0,620,500);
+  ctx.strokeStyle='white'; ctx.setLineDash([20,20]); ctx.lineWidth=3;
+  for(let x=200;x<700;x+=140){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,500); ctx.stroke(); }
+  ctx.setLineDash([]);
+  ctx.fillStyle='#00aa00'; ctx.fillRect(0,0,80,500); ctx.fillRect(720,0,80,500);
+  ctx.fillStyle='white'; ctx.font='12px Arial'; ctx.fillText('TROTOAR',40,250); ctx.fillText('TROTOAR',760,250);
+  // Garis jalan bergerak
+  let off=(distance%40);
+  ctx.fillStyle='yellow'; for(let y=-40+off;y<500;y+=40) ctx.fillRect(395,y,5,20);
+  orders.forEach(o=>{ ctx.font='28px Arial'; ctx.textAlign='center'; ctx.fillText('📦',o.x,o.y); });
+  cars.forEach(c=>drawCar(c));
+  drawMotor(player.x,player.y,player.tilt,nitro);
+  document.getElementById('speed').textContent=Math.floor(player.speed*12)+' KM/J' + (nitro?' 💨 NITRO!':'');
+  if(stars<=1){ playing=false; alert('Bintang lu abis! Pelanggan kecewa! Coba lagi, jangan nabrak!'); location.reload(); }
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
